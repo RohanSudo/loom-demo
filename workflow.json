@@ -1,0 +1,72 @@
+{
+  "id": "sIJc6l4YTeDNSEUe",
+  "name": "Loom Demo - Company Enrichment",
+  "nodes": [
+    {
+      "id": "webhook-1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "company-enrichment",
+        "responseMode": "responseNode"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "gemini-1",
+      "name": "Gemini Flash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [300, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Research the company \"' + $json.body.company + '\" and return ONLY valid JSON (no markdown, no code fences) with these exact fields: industry (string), approximate_size (string like \"1000-5000 employees\"), website (string URL), one_line_description (string). Return nothing but the JSON object.' }] }] }) }}"
+      }
+    },
+    {
+      "id": "code-1",
+      "name": "Parse Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 0],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $input.all()[0];\nconst text = item.json.candidates[0].content.parts[0].text;\n\nlet parsed;\ntry {\n  const cleaned = text.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  return [{ json: { error: 'Failed to parse Gemini response', raw: text } }];\n}\n\nconst companyName = $('Webhook').first().json.body.company;\n\nreturn [{\n  json: {\n    company_name: companyName,\n    industry: parsed.industry || 'Unknown',\n    size: parsed.approximate_size || 'Unknown',\n    website: parsed.website || 'Unknown',\n    description: parsed.one_line_description || 'Unknown',\n    enriched_at: new Date().toISOString()\n  }\n}];"
+      }
+    },
+    {
+      "id": "respond-1",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [900, 0],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{"node": "Gemini Flash", "type": "main", "index": 0}]]
+    },
+    "Gemini Flash": {
+      "main": [[{"node": "Parse Response", "type": "main", "index": 0}]]
+    },
+    "Parse Response": {
+      "main": [[{"node": "Respond to Webhook", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
